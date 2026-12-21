@@ -84,6 +84,23 @@ defmodule Meili.ClientTest do
     assert hd(result.raw["hits"])["_rankingScore"] == 0.9
   end
 
+  test "multi-search preserves per-query decoding and order", %{raw: raw, typed: typed} do
+    Req.Test.stub(__MODULE__, fn conn ->
+      assert conn.request_path == "/multi-search"
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+      assert %{"queries" => [%{"indexUid" => "shops"}, %{"indexUid" => "preview"}]} =
+               Jason.decode!(body)
+
+      Req.Test.json(conn, %{
+        results: [%{hits: [%{"unknown" => true}]}, %{hits: [%{objectID: "42"}]}]
+      })
+    end)
+
+    assert [%{hits: [%{"unknown" => true}]}, %{hits: [%TestShop{id: "42"}]}] =
+             Meili.multi_search!([Query.search(raw, "a"), Query.search(typed, "b")])
+  end
+
   test "API errors retain the server code and bang functions raise", %{raw: index} do
     Req.Test.stub(__MODULE__, fn conn ->
       conn

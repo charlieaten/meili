@@ -17,9 +17,9 @@ defmodule Meili do
       |> Query.limit(20)
       |> Meili.search!()
 
-  Queries are immutable and don't perform I/O until search.
+  Queries are immutable and don't perform I/O until search or multi_search.
   """
-  alias Meili.{Client, Index, Query, SearchResult}
+  alias Meili.{Client, Index, Query, SearchResult, Error}
 
   def search(%Query{index: index} = query) do
     client = Client.configured()
@@ -34,6 +34,37 @@ defmodule Meili do
   def search(index, term) when is_binary(term), do: search(Query.search(index, term))
   def search!(query), do: unwrap(search(query))
   def search!(index, term) when is_binary(term), do: unwrap(search(index, term))
+
+  def multi_search([%Query{} | _] = queries) do
+    client = Client.configured()
+
+    params =
+      Enum.map(queries, fn query ->
+        Map.put(Query.to_params(query), :indexUid, Index.uid(query.index, client.indexes))
+      end)
+
+    with {:ok, body} <- Client.request(client, :post, "/multi-search", %{queries: params}) do
+      case body do
+        %{"results" => results} when is_list(results) and length(results) == length(queries) ->
+          Enum.zip(queries, results)
+          |> Enum.reduce_while({:ok, []}, fn {query, result}, {:ok, acc} ->
+            case SearchResult.decode(result, query.index) do
+              {:ok, decoded} -> {:cont, {:ok, [decoded | acc]}}
+              error -> {:halt, error}
+            end
+          end)
+          |> case do
+            {:ok, decoded} -> {:ok, Enum.reverse(decoded)}
+            error -> error
+          end
+
+        _ ->
+          {:error, %Error{message: "Invalid Meili multi-search response"}}
+      end
+    end
+  end
+
+  def multi_search!(queries), do: unwrap(multi_search(queries))
 
   defp unwrap({:ok, value}), do: value
   defp unwrap({:error, error}), do: raise(error)
