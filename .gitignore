@@ -1,0 +1,10 @@
+/_build/
+/deps/
+/cover/
+/doc/
+/.elixir_ls/
+/.lexical/
+/.elixir-tools/
+/erl_crash.dump
+/*.ez
+/meili-*.tar
