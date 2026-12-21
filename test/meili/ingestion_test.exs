@@ -1,6 +1,6 @@
 defmodule Meili.IngestionTest do
   use ExUnit.Case, async: false
-  alias Meili.{DefaultIndex, Error, TestShop}
+  alias Meili.{DefaultIndex, Error, Index, TestShop}
 
   setup :verify_requests
 
@@ -84,6 +84,65 @@ defmodule Meili.IngestionTest do
 
     assert_raise Error, ~r/plain map/, fn -> Meili.update!(TestShop, %TestShop{id: "1"}) end
     assert {:error, %Error{}} = Meili.delete(DefaultIndex, "foo")
+  end
+
+  test "omitted settings restore server defaults and keep unrelated settings" do
+    desired = %{filterableAttributes: [], sortableAttributes: [], searchableAttributes: ["*"]}
+    assert Index.settings(DefaultIndex) == desired
+
+    old = %{
+      filterableAttributes: ["id"],
+      sortableAttributes: ["id"],
+      searchableAttributes: ["name"],
+      synonyms: %{}
+    }
+
+    expect("GET", "/indexes/default/settings", old)
+
+    assert %{filterable_attributes: %{current: ["id"], desired: []}} =
+             Meili.diff_settings!(DefaultIndex)
+
+    expect("GET", "/indexes/default/settings", old)
+
+    expect("PATCH", "/indexes/default/settings", queued(4),
+      body: %{
+        "filterableAttributes" => [],
+        "sortableAttributes" => [],
+        "searchableAttributes" => ["*"]
+      }
+    )
+
+    assert %{uid: 4} = Meili.sync_settings!(DefaultIndex)
+    expect("GET", "/indexes/default/settings", desired)
+    assert :unchanged = Meili.sync_settings!(DefaultIndex)
+  end
+
+  test "ensure waits for creation and patches only settings with meaningful changes" do
+    expect("GET", "/indexes/preview", %{code: "index_not_found"}, status: 404)
+    expect("POST", "/indexes", queued(1), body: %{"uid" => "preview", "primaryKey" => "objectID"})
+    complete(1)
+    settings = Index.settings(TestShop)
+
+    expect("GET", "/indexes/preview/settings", %{
+      settings
+      | searchableAttributes: ["cityName", "name"],
+        filterableAttributes: Enum.reverse(settings.filterableAttributes)
+    })
+
+    expect("PATCH", "/indexes/preview/settings", queued(2),
+      body: %{"searchableAttributes" => ["name", "cityName"]}
+    )
+
+    complete(2)
+    assert %{status: :succeeded} = Meili.ensure_index!(TestShop)
+    expect("GET", "/indexes/preview", %{primaryKey: "objectID"})
+    expect("GET", "/indexes/preview/settings", settings)
+    assert :unchanged = Meili.ensure_index!(TestShop)
+  end
+
+  test "ensure refuses primary key mismatches" do
+    expect("GET", "/indexes/preview", %{primaryKey: "id"})
+    assert_raise Error, ~r/primary key/, fn -> Meili.ensure_index!(TestShop) end
   end
 
   test "timeout and cancellation preserve task identity" do

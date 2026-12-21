@@ -92,6 +92,22 @@ defmodule Meili do
   def await(task, opts \\ []), do: Meili.Task.await(Client.configured(), task, opts)
   def await!(task, opts \\ []), do: unwrap(await(task, opts))
 
+  @doc "Fetch the remote settings as a string-keyed map."
+  defdelegate get_settings(schema), to: Meili.Settings, as: :get
+  def get_settings!(schema), do: unwrap(get_settings(schema))
+
+  @doc "Preview changes to searchable, filterable and sortable attributes, including defaults."
+  defdelegate diff_settings(schema), to: Meili.Settings, as: :diff
+  def diff_settings!(schema), do: unwrap(diff_settings(schema))
+
+  @doc "Queue changed settings only. Returns {:ok, :unchanged} when already in sync."
+  defdelegate sync_settings(schema), to: Meili.Settings, as: :sync
+  def sync_settings!(schema), do: unwrap(sync_settings(schema))
+
+  @doc "Create a missing index, verify its primary key and wait for declared settings to sync."
+  def ensure_index(schema, opts \\ []), do: Meili.Settings.ensure(schema, opts)
+  def ensure_index!(schema, opts \\ []), do: unwrap(ensure_index(schema, opts))
+
   defp unwrap({:ok, value}), do: value
   defp unwrap({:error, error}), do: raise(error)
 end
