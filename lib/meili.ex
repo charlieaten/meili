@@ -84,6 +84,22 @@ defmodule Meili do
   def delete(schema, ids), do: Meili.Document.delete(Client.configured(), schema, ids)
   def delete!(schema, ids), do: unwrap(delete(schema, ids))
 
+  @doc "Stream index structs in order, awaiting each batch before consuming the next."
+  def index_all(documents), do: index_all(documents, [])
+  def index_all(schema, documents) when is_atom(schema), do: index_all(schema, documents, [])
+  def index_all(documents, opts), do: index_all(nil, documents, opts)
+
+  @doc """
+  Replace documents from an enumerable of maps or structs. Defaults to 500
+  documents per batch and 30,000 ms polling timeout per task. Stops at the first
+  failed batch. Previously completed batches remain indexed. Exceptions in
+  user-provided streams propagate. Documents absent from the stream are retained.
+  """
+  def index_all(schema, documents, opts), do: Meili.Ingestion.run(schema, documents, opts)
+  def index_all!(documents), do: unwrap(index_all(documents))
+  def index_all!(first, second), do: unwrap(index_all(first, second))
+  def index_all!(schema, documents, opts), do: unwrap(index_all(schema, documents, opts))
+
   @doc "Fetch a task by numeric UID."
   def get_task(uid), do: Meili.Task.get(Client.configured(), uid)
   def get_task!(uid), do: unwrap(get_task(uid))

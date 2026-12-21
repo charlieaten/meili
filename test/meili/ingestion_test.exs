@@ -145,6 +145,47 @@ defmodule Meili.IngestionTest do
     assert_raise Error, ~r/primary key/, fn -> Meili.ensure_index!(TestShop) end
   end
 
+  test "bulk ingestion accepts maps, including nested sources and a final short batch" do
+    for {ids, task} <- [{[1, 2], 1}, {[3], 2}] do
+      body = Enum.map(ids, &%{"id" => &1, "address" => %{"city" => "Seoul"}})
+      expect("POST", "/indexes/default/documents", queued(task), body: body)
+      complete(task)
+    end
+
+    docs = Stream.map(1..3, &%{id: &1, city: "Seoul"})
+    assert %{documents: 3, batches: 2} = Meili.index_all!(DefaultIndex, docs, batch_size: 2)
+    assert %{documents: 0, batches: 0} = Meili.index_all!([])
+  end
+
+  test "failed tasks stop stream consumption and report confirmed progress" do
+    expect("POST", "/indexes/preview/documents", queued(1))
+    complete(1)
+    expect("POST", "/indexes/preview/documents", queued(2))
+
+    expect("GET", "/tasks/2", %{
+      uid: 2,
+      status: "failed",
+      error: %{code: "bad_id", message: "invalid id"}
+    })
+
+    docs =
+      Stream.map(1..3, fn id ->
+        assert id < 3
+        %TestShop{id: to_string(id)}
+      end)
+
+    assert {:error, %Error{documents: 1, batch: 2, task_uid: 2, code: "bad_id"}} =
+             Meili.index_all(docs, batch_size: 1)
+  end
+
+  test "invalid timeouts fail before any work is submitted" do
+    assert_raise ArgumentError, ~r/timeout/, fn ->
+      Meili.index_all(TestShop, [%{id: "1"}], timeout: -1)
+    end
+
+    assert_raise ArgumentError, ~r/timeout/, fn -> Meili.ensure_index(TestShop, timeout: -1) end
+  end
+
   test "timeout and cancellation preserve task identity" do
     assert {:error, %Error{reason: :timeout, task_uid: 1}} =
              Meili.await(%Meili.Task{uid: 1, status: :enqueued}, timeout: 0)
