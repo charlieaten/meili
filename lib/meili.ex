@@ -66,6 +66,32 @@ defmodule Meili do
 
   def multi_search!(queries), do: unwrap(multi_search(queries))
 
+  @doc "Queue a complete replacement from an index struct."
+  def index(%schema{} = document), do: index(schema, document)
+
+  @doc "Queue one or more replacements. Omitted fields are removed from existing documents."
+  def index(schema, documents),
+    do: Meili.Document.write(Client.configured(), schema, documents, :post)
+
+  def index!(document), do: unwrap(index(document))
+  def index!(schema, documents), do: unwrap(index(schema, documents))
+
+  @doc "Queue partial upserts using plain maps. Omitted fields are preserved and nil writes null."
+  def update(schema, maps), do: Meili.Document.write(Client.configured(), schema, maps, :put)
+  def update!(schema, maps), do: unwrap(update(schema, maps))
+
+  @doc "Queue deletion by primary key or list of primary keys."
+  def delete(schema, ids), do: Meili.Document.delete(Client.configured(), schema, ids)
+  def delete!(schema, ids), do: unwrap(delete(schema, ids))
+
+  @doc "Fetch a task by numeric UID."
+  def get_task(uid), do: Meili.Task.get(Client.configured(), uid)
+  def get_task!(uid), do: unwrap(get_task(uid))
+
+  @doc "Poll a submitted task to completion. The timeout is in milliseconds."
+  def await(task, opts \\ []), do: Meili.Task.await(Client.configured(), task, opts)
+  def await!(task, opts \\ []), do: unwrap(await(task, opts))
+
   defp unwrap({:ok, value}), do: value
   defp unwrap({:error, error}), do: raise(error)
 end
